@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DVD Movement · Classic Bounce</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0b0b0e;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+        }
+
+        /* main stage – black background like a DVD screen */
+        .dvd-stage {
+            position: relative;
+            width: 90vw;
+            max-width: 1200px;
+            height: 80vh;
+            max-height: 800px;
+            background: #000000;
+            border-radius: 28px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8), 0 0 0 2px #2a2a2a inset;
+            overflow: hidden;           /* keeps the logo inside the rounded stage */
+            cursor: none;               /* optional: hide cursor for authentic feel */
+        }
+
+        /* the floating DVD logo – pure CSS + JS driven */
+        .dvd-logo {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 120px;
+            height: 80px;
+            background: linear-gradient(145deg, #f0f0f0, #d4d4d4);
+            border-radius: 12px;
+            box-shadow: 0 8px 0 #6b6b6b, 0 12px 20px rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 2.2rem;
+            letter-spacing: 2px;
+            color: #1e1e1e;
+            text-shadow: 1px 1px 0 #ffffff80;
+            font-family: 'Segoe UI', 'Arial Black', sans-serif;
+            will-change: transform;     /* smooth movement */
+            transition: box-shadow 0.1s ease;
+            /* a little inner shine */
+            background-image: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.9) 0%, #cfcfcf 80%);
+            border: 1px solid #ffffff70;
+            user-select: none;
+            pointer-events: none;       /* avoids flicker on hover / selection */
+        }
+
+        /* optional glow when it hits a wall – we can add a tiny hint, but the main effect is movement */
+        .dvd-logo::after {
+            content: "◉";
+            font-size: 1.8rem;
+            opacity: 0.35;
+            margin-left: 6px;
+            color: #2b2b2b;
+            transform: scaleX(-1);
+        }
+
+        /* small indicator for fun – shows bounce count? no, just keep it minimal */
+        .info {
+            position: absolute;
+            bottom: 16px;
+            right: 24px;
+            color: #ffffff40;
+            font-size: 0.85rem;
+            font-weight: 400;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            background: #00000060;
+            padding: 6px 16px;
+            border-radius: 40px;
+            backdrop-filter: blur(4px);
+            border: 1px solid #ffffff20;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* subtle static border – no interference */
+        .dvd-stage::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: 28px;
+            box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.9);
+            pointer-events: none;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+    <div class="dvd-stage" id="dvdStage">
+        <!-- the bouncing DVD logo -->
+        <div class="dvd-logo" id="dvdLogo">
+            DVD
+        </div>
+        <div class="info">⟲ bounce</div>
+    </div>
+
+    <script>
+        (function() {
+            // ----- DOM elements -----
+            const stage = document.getElementById('dvdStage');
+            const logo = document.getElementById('dvdLogo');
+
+            // ----- configuration -----
+            const SPEED_X = 2.2;          // pixels per frame (horizontal)
+            const SPEED_Y = 2.0;          // pixels per frame (vertical)
+            // Note: The speeds are slightly different to avoid a perfectly symmetrical
+            // 45° diagonal path – more organic, like a real DVD screensaver.
+
+            // ----- state variables -----
+            let posX = 0;
+            let posY = 0;
+            let velocityX = SPEED_X;
+            let velocityY = SPEED_Y;
+
+            // stage dimensions (will be updated on resize)
+            let stageWidth = 0;
+            let stageHeight = 0;
+
+            // logo dimensions (we'll compute them from offsetWidth/Height)
+            let logoWidth = 0;
+            let logoHeight = 0;
+
+            // animation frame ID
+            let animationFrameId = null;
+
+            // ----- helper: update dimensions -----
+            function updateDimensions() {
+                // stage dimensions (exclude border? our stage has no border, but box-shadow doesn't affect it)
+                // use clientWidth/Height to get inner dimensions (no padding or border)
+                const rect = stage.getBoundingClientRect();
+                stageWidth = stage.clientWidth;
+                stageHeight = stage.clientHeight;
+
+                // logo dimensions – use offsetWidth/Height (integer, includes borders/padding)
+                logoWidth = logo.offsetWidth;
+                logoHeight = logo.offsetHeight;
+
+                // Clamp current position if it's out of bounds (after resize)
+                // This ensures the logo never gets stuck outside.
+                if (posX + logoWidth > stageWidth) {
+                    posX = stageWidth - logoWidth;
+                    if (posX < 0) posX = 0; // safety for tiny stages
+                    velocityX = -Math.abs(velocityX); // flip direction to avoid re-sticking
+                } else if (posX < 0) {
+                    posX = 0;
+                    velocityX = Math.abs(velocityX);
+                }
+
+                if (posY + logoHeight > stageHeight) {
+                    posY = stageHeight - logoHeight;
+                    if (posY < 0) posY = 0;
+                    velocityY = -Math.abs(velocityY);
+                } else if (posY < 0) {
+                    posY = 0;
+                    velocityY = Math.abs(velocityY);
+                }
+
+                // apply position immediately to avoid visual jump
+                logo.style.transform = `translate3d(${posX}px, ${posY}px, 0)`;
+            }
+
+            // ----- animation loop -----
+            function animate() {
+                // 1. move the logo
+                posX += velocityX;
+                posY += velocityY;
+
+                // 2. collision detection with stage boundaries (using logo dimensions)
+                //    Left wall: if posX < 0 → set to 0 and reverse horizontal velocity
+                if (posX < 0) {
+                    posX = 0;
+                    velocityX = -velocityX;
+                }
+                //    Right wall: if posX + logoWidth > stageWidth → set to stageWidth - logoWidth
+                if (posX + logoWidth > stageWidth) {
+                    posX = stageWidth - logoWidth;
+                    velocityX = -velocityX;
+                }
+
+                //    Top wall: if posY < 0 → set to 0 and reverse vertical velocity
+                if (posY < 0) {
+                    posY = 0;
+                    velocityY = -velocityY;
+                }
+                //    Bottom wall: if posY + logoHeight > stageHeight → set to stageHeight - logoHeight
+                if (posY + logoHeight > stageHeight) {
+                    posY = stageHeight - logoHeight;
+                    velocityY = -velocityY;
+                }
+
+                // 3. apply the new position using transform (GPU friendly)
+                logo.style.transform = `translate3d(${posX}px, ${posY}px, 0)`;
+
+                // 4. request next frame
+                animationFrameId = requestAnimationFrame(animate);
+            }
+
+            // ----- initialize everything -----
+            function init() {
+                // set initial position (center-ish, but in top-left quadrant for fun)
+                // we want to start away from edges, so we'll compute after dimensions are known.
+                updateDimensions();
+
+                // Start somewhere interesting – about 15% from left, 20% from top
+                posX = Math.min(stageWidth * 0.15, stageWidth - logoWidth);
+                posY = Math.min(stageHeight * 0.2, stageHeight - logoHeight);
+                // Ensure non-negative (safety)
+                if (posX < 0) posX = 0;
+                if (posY < 0) posY = 0;
+
+                // Initial velocity direction – make it go down-right
+                velocityX = SPEED_X;
+                velocityY = SPEED_Y;
+
+                // apply starting transform
+                logo.style.transform = `translate3d(${posX}px, ${posY}px, 0)`;
+
+                // start animation
+                if (animationFrameId) cancelAnimationFrame(animationFrameId);
+                animationFrameId = requestAnimationFrame(animate);
+            }
+
+            // ----- handle resize: update dimensions and keep logo inside -----
+            function onResize() {
+                if (!stage) return;
+
+                // store old dimensions for possible fallback? not needed, we update directly.
+                const oldStageWidth = stageWidth;
+                const oldStageHeight = stageHeight;
+
+                // update dimensions
+                updateDimensions();
+
+                // After updating dimensions, we also need to reposition if logo was out of bounds.
+                // updateDimensions() already does clamping and flips velocity if needed.
+                // But we must also make sure that after dimension change we don't have a big jump.
+                // updateDimensions() called above already sets posX, posY and velocity accordingly,
+                // and applies transform. That's fine.
+                // However, if the dimensions become very small, posX/posY might be reset.
+                // Already handled inside updateDimensions().
+
+                // In case the stage dimensions didn't change (rare), but we still want to keep transform consistent.
+                // updateDimensions() already applied transform. So we're good.
+                // But if stage width or height becomes 0 (hidden element), we should avoid division etc.
+                if (stageWidth <= 0 || stageHeight <= 0) {
+                    // just stop animation? we can let it run but logo may jump; not critical.
+                    // but let's avoid invalid transforms if stage has zero size.
+                    // We'll cancel and re-init later? Instead, we'll just skip animation if zero size.
+                    // But simpler: if stage is 0, we can hide logo and stop.
+                    // But this is a simple demo, assuming visible stage.
+                }
+
+                // To avoid any subtle glitch, we re-apply transform (already done in updateDimensions)
+                // but we also need to ensure animation loop is running with the new dimensions.
+                // No extra steps needed.
+            }
+
+            // ----- set up event listeners and start -----
+            function setup() {
+                // ensure we have the elements
+                if (!stage || !logo) return;
+
+                // initial update of dimensions
+                updateDimensions();
+
+                // initialize position & velocity and start animation
+                init();
+
+                // listen for window resize
+                window.addEventListener('resize', function() {
+                    // use requestAnimationFrame to debounce resize events
+                    if (window._resizeRaf) cancelAnimationFrame(window._resizeRaf);
+                    window._resizeRaf = requestAnimationFrame(function() {
+                        onResize();
+                        window._resizeRaf = null;
+                    });
+                });
+
+                // Optional: on orientation change for mobile
+                window.addEventListener('orientationchange', function() {
+                    // similar to resize
+                    if (window._resizeRaf) cancelAnimationFrame(window._resizeRaf);
+                    window._resizeRaf = requestAnimationFrame(function() {
+                        onResize();
+                        window._resizeRaf = null;
+                    });
+                });
+            }
+
+            // ----- start when DOM is ready -----
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', setup);
+            } else {
+                setup(); // already interactive
+            }
+
+            // Cleanup on page unload (optional, but good practice)
+            window.addEventListener('beforeunload', function() {
+                if (animationFrameId) {
+                    cancelAnimationFrame(animationFrameId);
+                    animationFrameId = null;
+                }
+            });
+        })();
+    </script>
+</body>
+</html>
